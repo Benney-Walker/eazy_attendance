@@ -137,6 +137,17 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                 ? const Center(
                     child: CircularProgressIndicator(color: AppColors.blue500),
                   )
+                : state.students.isEmpty && state.error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        state.error!,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.error,
+                      ),
+                    ),
+                  )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
                     children: [

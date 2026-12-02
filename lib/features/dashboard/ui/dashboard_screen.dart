@@ -140,6 +140,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           onSelectClass: (id) =>
               ref.read(dashboardControllerProvider.notifier).selectClass(id),
           onPickDate: () => _pickDate(state.date),
+          onRetryClasses: () => ref.invalidate(dashboardControllerProvider),
           onLoadStudents: state.hasSelection
               ? () {
                   final selected = state.classes.firstWhere(
@@ -162,6 +163,7 @@ class _DashboardBody extends StatelessWidget {
     required this.loadingStudents,
     required this.onSelectClass,
     required this.onPickDate,
+    required this.onRetryClasses,
     required this.onLoadStudents,
   });
 
@@ -169,6 +171,7 @@ class _DashboardBody extends StatelessWidget {
   final bool loadingStudents;
   final ValueChanged<String?> onSelectClass;
   final VoidCallback onPickDate;
+  final VoidCallback onRetryClasses;
   final VoidCallback? onLoadStudents;
 
   @override
@@ -190,6 +193,7 @@ class _DashboardBody extends StatelessWidget {
             state: state,
             onSelectClass: onSelectClass,
             onPickDate: onPickDate,
+            onRetryClasses: onRetryClasses,
           ),
           const SizedBox(height: 20),
 
@@ -212,11 +216,13 @@ class _SelectionCard extends StatelessWidget {
     required this.state,
     required this.onSelectClass,
     required this.onPickDate,
+    required this.onRetryClasses,
   });
 
   final DashboardState state;
   final ValueChanged<String?> onSelectClass;
   final VoidCallback onPickDate;
+  final VoidCallback onRetryClasses;
 
   @override
   Widget build(BuildContext context) {
@@ -249,6 +255,27 @@ class _SelectionCard extends StatelessWidget {
           if (state.offlineNotice) ...[
             const SizedBox(height: 8),
             const _OfflineHint(),
+          ],
+          if (state.classesError != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.error_outline,
+                    size: 14, color: AppColors.errorText),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    state.classesError!,
+                    style: AppTextStyles.footer
+                        .copyWith(color: AppColors.errorText),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRetryClasses,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           ],
           const SizedBox(height: 16),
 

@@ -13,6 +13,7 @@ class DashboardState {
     required this.date,
     this.loadingClasses = true,
     this.offlineNotice = false,
+    this.classesError,
   });
 
   final List<LevelModel> classes;
@@ -20,6 +21,10 @@ class DashboardState {
   final String date;
   final bool loadingClasses;
   final bool offlineNotice;
+
+  /// The backend's message when it refused the class list (e.g. "Institution
+  /// has no class yet"); null otherwise.
+  final String? classesError;
 
   bool get hasSelection =>
       selectedClassId != null && selectedClassId!.isNotEmpty;
@@ -30,6 +35,7 @@ class DashboardState {
     String? date,
     bool? loadingClasses,
     bool? offlineNotice,
+    String? classesError,
   }) {
     return DashboardState(
       classes: classes ?? this.classes,
@@ -37,6 +43,7 @@ class DashboardState {
       date: date ?? this.date,
       loadingClasses: loadingClasses ?? this.loadingClasses,
       offlineNotice: offlineNotice ?? this.offlineNotice,
+      classesError: classesError ?? this.classesError,
     );
   }
 }
@@ -70,7 +77,8 @@ class DashboardController extends AutoDisposeAsyncNotifier<DashboardState> {
       loadingClasses: cached.isEmpty, // only "loading" if nothing to show yet
     );
 
-    // Refresh from network in the background; fall back to cache on failure.
+    // Refresh from the network. The cache stands in only when the server
+    // can't be reached.
     try {
       final fresh = await repo.refresh();
       result = result.copyWith(
@@ -79,11 +87,19 @@ class DashboardController extends AutoDisposeAsyncNotifier<DashboardState> {
         loadingClasses: false,
         offlineNotice: false,
       );
-    } on ApiException {
-
+    } on NetworkException {
       result = result.copyWith(
         loadingClasses: false,
         offlineNotice: cached.isNotEmpty,
+      );
+    } on ApiException catch (e) {
+      // The backend refused the list: show its message, not the cached classes
+      // it contradicts.
+      result = DashboardState(
+        classes: const [],
+        date: date,
+        loadingClasses: false,
+        classesError: e.message,
       );
     }
 
