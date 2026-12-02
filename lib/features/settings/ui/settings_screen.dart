@@ -153,6 +153,11 @@ class _SyncCard extends ConsumerWidget {
           '${sync.pending} record${sync.pending == 1 ? '' : 's'} waiting to sync';
       statusIcon = Icons.cloud_upload_outlined;
       statusColor = AppColors.gray600;
+    } else if (sync.rejected.isNotEmpty) {
+      final count = sync.rejected.length;
+      statusText = '$count record${count == 1 ? '' : 's'} not synced';
+      statusIcon = Icons.error_outline;
+      statusColor = AppColors.errorText;
     } else {
       statusText = 'All attendance synced';
       statusIcon = Icons.cloud_done_outlined;
@@ -190,6 +195,33 @@ class _SyncCard extends ConsumerWidget {
                   style: AppTextStyles.footer),
             ),
           ],
+          if (sync.rejected.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Not accepted by the server',
+              style: AppTextStyles.input.copyWith(
+                fontWeight: FontWeight.w600,
+                color: AppColors.errorText,
+              ),
+            ),
+            // The server's own reason for each refused class/date.
+            for (final upload in sync.rejected)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '${upload.className} · ${formatDateLong(upload.date)}: '
+                  '${upload.message}',
+                  style: AppTextStyles.footer
+                      .copyWith(color: AppColors.errorText),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Text(
+              'The marks are kept on this phone. Once the issue is fixed, '
+              'tap Sync now, or open the class and save again.',
+              style: AppTextStyles.footer,
+            ),
+          ],
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
@@ -197,7 +229,7 @@ class _SyncCard extends ConsumerWidget {
             child: OutlinedButton.icon(
               onPressed: sync.phase == SyncPhase.syncing
                   ? null
-                  : () => ref.read(syncControllerProvider.notifier).syncNow(),
+                  : () => ref.read(syncControllerProvider.notifier).retryAll(),
               icon: const Icon(Icons.sync, size: 18),
               label: Text(
                   sync.phase == SyncPhase.syncing ? 'Syncing…' : 'Sync now'),

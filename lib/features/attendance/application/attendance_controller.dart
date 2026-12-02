@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/sync/sync_controller.dart';
 import '../../dashboard/data/level_models.dart';
 import '../data/attendance_data_providers.dart';
@@ -119,14 +120,25 @@ class AttendanceController
     var fromCache = false;
     try {
       students = await repo.refresh(arg.levelId, arg.date);
-    } catch (_) {
-      // Offline, server error or unexpected payload: fall back to the cache.
+    } on NetworkException {
+      // The server can't be reached: fall back to the cache.
       fromCache = true;
       try {
         students = await repo.getCached(arg.levelId, arg.date);
       } catch (_) {
         students = const [];
       }
+    } on ApiException catch (e) {
+      // The backend refused (e.g. "Attendance cannot be marked today"): show
+      // its message rather than a cached roster it would reject on upload.
+      if (_disposed) return;
+      state = _loaded(const [], fromCache: false).copyWith(error: e.message);
+      return;
+    } catch (_) {
+      if (_disposed) return;
+      state = _loaded(const [], fromCache: false)
+          .copyWith(error: 'Could not load students.');
+      return;
     }
 
     // The teacher may have left the screen while the roster was loading.

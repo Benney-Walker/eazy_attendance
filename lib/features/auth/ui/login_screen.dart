@@ -29,6 +29,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    // After an automatic sign-out, show the backend's reason (e.g. "Session
+    // expired. Login again").
+    _error = ref.read(authControllerProvider).valueOrNull?.notice;
     // Pre-fill the last-used staffId (only the staffId is remembered, never the
     // password). If found, move focus to the password field for convenience.
     Future.microtask(() async {

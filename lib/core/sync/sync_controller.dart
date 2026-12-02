@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core_providers.dart';
 import '../network/connectivity_service.dart';
+import 'rejected_upload.dart';
 import 'sync_notifier.dart';
 import 'sync_service.dart';
 
@@ -29,11 +30,16 @@ class SyncState {
     this.pending = 0,
     this.lastSyncedAt,
     this.justSynced = false,
+    this.rejected = const [],
   });
 
   final SyncPhase phase;
   final int pending;
   final DateTime? lastSyncedAt;
+
+  /// Uploads the backend refused, with its messages (not counted in
+  /// [pending]).
+  final List<RejectedUpload> rejected;
 
   /// Momentary flag set right after a successful drain, for a brief "Synced"
   /// confirmation the UI can show and then let fade.
@@ -44,12 +50,14 @@ class SyncState {
     int? pending,
     DateTime? lastSyncedAt,
     bool? justSynced,
+    List<RejectedUpload>? rejected,
   }) {
     return SyncState(
       phase: phase ?? this.phase,
       pending: pending ?? this.pending,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       justSynced: justSynced ?? this.justSynced,
+      rejected: rejected ?? this.rejected,
     );
   }
 }
@@ -96,6 +104,15 @@ class SyncController extends Notifier<SyncState> {
   /// Trigger to call from app lifecycle resume.
   Future<void> onResume() => _onReconnect();
 
+  /// Settings → Sync now: also sends again what the backend refused, in case
+  /// the reason has been fixed since (automatic triggers never do).
+  Future<void> retryAll() async {
+    final service = ref.read(syncServiceProvider);
+    await service.retryRejected();
+    await service.resetFailed();
+    syncNow();
+  }
+
   Future<void> _drain() async {
     // Guard: only attempt when we still have a session.
     final hasToken = await ref.read(secureStorageProvider).hasSession();
@@ -129,6 +146,7 @@ class SyncController extends Notifier<SyncState> {
     }
 
     final pending = await service.pendingCount();
+    final rejected = await service.rejectedUploads();
     final online = await ref.read(connectivityServiceProvider).isOnline;
 
     state = SyncState(
@@ -136,6 +154,7 @@ class SyncController extends Notifier<SyncState> {
       pending: pending,
       lastSyncedAt: succeeded > 0 ? DateTime.now() : state.lastSyncedAt,
       justSynced: succeeded > 0,
+      rejected: rejected,
     );
 
     // Clear the momentary "just synced" flag after a short delay.
@@ -159,13 +178,17 @@ class SyncController extends Notifier<SyncState> {
   }
 
   Future<void> _refreshPending() async {
-    final pending = await ref.read(syncServiceProvider).pendingCount();
-    state = state.copyWith(pending: pending);
+    final service = ref.read(syncServiceProvider);
+    final pending = await service.pendingCount();
+    final rejected = await service.rejectedUploads();
+    state = state.copyWith(pending: pending, rejected: rejected);
   }
 
   Future<void> _refreshPendingThen(SyncPhase phase) async {
-    final pending = await ref.read(syncServiceProvider).pendingCount();
-    state = state.copyWith(pending: pending, phase: phase);
+    final service = ref.read(syncServiceProvider);
+    final pending = await service.pendingCount();
+    final rejected = await service.rejectedUploads();
+    state = state.copyWith(pending: pending, rejected: rejected, phase: phase);
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/config/api_config.dart';
+import '../../../core/network/api_error_parser.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
@@ -28,8 +29,7 @@ class AuthRepository {
         options: noAuth(),
       );
     } on DioException catch (e) {
-
-      throw _mapDioException(e);
+      throw ApiErrorParser.fromDioException(e, fallback: _signInFailed);
     }
 
     final status = response.statusCode ?? 0;
@@ -52,17 +52,16 @@ class AuthRepository {
       return parsed.staffName;
     }
 
-    if (status == 401) {
-      // The backend reports the reason in `message` ("Invalid ID or password",
-      // or "You are not allowed to access the system! Contact your admin").
-      throw UnauthorizedException(
-          _stringOr(body['message'] ?? body['body'], 'Invalid credentials.'));
-    }
-    if (status == 500) {
-      throw ServerException(_stringOr(body['message'], 'Server error.'), 500);
-    }
-    throw const UnexpectedException();
+    // Show the backend's own reason: "Invalid ID or password", "You are not
+    // allowed to access the system! Contact your admin", validation messages…
+    throw ApiErrorParser.fromResponse(
+      response,
+      fallback: _signInFailed,
+      unauthorizedFallback: 'Invalid credentials.',
+    );
   }
+
+  static const String _signInFailed = 'Sign in failed. Please try again.';
 
   /// Clear the stored session (logout, or a 401 elsewhere in the app).
   Future<void> logout() => _storage.clear();
@@ -81,28 +80,9 @@ class AuthRepository {
 
   // ── helpers ──
 
-  ApiException _mapDioException(DioException e) {
-    switch (e.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-      case DioExceptionType.connectionError:
-        return const NetworkException();
-      case DioExceptionType.unknown:
-        return const NetworkException();
-      default:
-        return const UnexpectedException();
-    }
-  }
-
   Map<String, dynamic> _asMap(dynamic data) {
     if (data is Map<String, dynamic>) return data;
     if (data is Map) return data.map((k, v) => MapEntry(k.toString(), v));
     return const {};
-  }
-
-  String _stringOr(dynamic value, String fallback) {
-    final s = value?.toString().trim() ?? '';
-    return s.isEmpty ? fallback : s;
   }
 }

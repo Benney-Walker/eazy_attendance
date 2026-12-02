@@ -6,8 +6,11 @@ import 'package:drift/drift.dart';
 import '../config/api_config.dart';
 import '../database/app_database.dart';
 import '../database/attendance_status.dart';
+import '../network/api_error_parser.dart';
+import '../network/api_exception.dart';
 import '../network/api_service.dart';
 import '../network/connectivity_service.dart';
+import 'rejected_upload.dart';
 
 /// Outcome of a drain pass.
 class SyncResult {
@@ -33,8 +36,13 @@ class SyncResult {
 /// after an app restart.
 ///
 /// On success the job is deleted and its local attendance records are marked
-/// synced. On failure the attempt count / last error are recorded and the job
-/// is kept (as `pending`, or `failed` after [maxAttempts]) so nothing is lost.
+/// synced. On failure the attempt count and the backend's message are recorded
+/// and the job is kept so nothing is lost:
+/// - the backend refused the marks (a 4xx other than 401/408/429): `rejected`,
+///   not retried automatically, and shown in Settings with the backend's
+///   message;
+/// - otherwise (no network, expired session, server error): `pending`, or
+///   `failed` after [maxAttempts].
 class SyncService {
   SyncService({
     required AppDatabase db,
@@ -59,6 +67,28 @@ class SyncService {
 
   /// How many jobs are still waiting (pending or failed).
   Future<int> pendingCount() async => (await _db.getPendingJobs()).length;
+
+  /// Uploads the backend refused, with its messages, oldest first.
+  Future<List<RejectedUpload>> rejectedUploads() async {
+    final jobs = await _db.getRejectedJobs();
+    if (jobs.isEmpty) return const [];
+
+    final classNames = {
+      for (final level in await _db.getLevels()) level.levelId: level.levelName,
+    };
+    return jobs
+        .map((job) => RejectedUpload(
+              levelId: job.levelId,
+              className: classNames[job.levelId] ?? job.levelId,
+              date: job.date,
+              message: job.lastError ?? 'Not accepted by the server.',
+            ))
+        .toList();
+  }
+
+  /// Queue the refused uploads again, for when the teacher asks (the reason
+  /// may have been fixed on the server, e.g. the term has been added).
+  Future<void> retryRejected() => _db.retryRejectedJobs();
 
   /// Attempt to upload all queued jobs. Safe to call repeatedly; overlapping
   /// calls are coalesced by an internal lock. Does nothing (attempted 0) when
@@ -157,17 +187,42 @@ class SyncService {
         return true;
       }
 
-      // Non-2xx (including 401): record failure, keep the job.
-      await _recordFailure(job, 'Server responded $status');
+      final message =
+          ApiErrorParser.messageFrom(response.data, statusCode: status) ??
+              'Server responded $status';
+
+      if (_isRejection(status)) {
+        // The backend refused these marks (e.g. 409 "Attendance cannot be
+        // marked today"). The same payload would get the same answer, so park
+        // it with the reason for the teacher to see.
+        await _db.rejectJob(
+          id: job.id,
+          attemptCount: job.attemptCount + 1,
+          error: message,
+        );
+        return false;
+      }
+
+      // Expired session, timeout, rate limit or server error: retry later.
+      await _recordFailure(job, message);
       return false;
-    } on DioException catch (e) {
-      await _recordFailure(job, e.message ?? 'Network error');
+    } on DioException {
+      await _recordFailure(job, const NetworkException().message);
       return false;
     } catch (e) {
       await _recordFailure(job, e.toString());
       return false;
     }
   }
+
+  /// A refusal from the backend that retrying won't change. 401 means the
+  /// session ended, 408 and 429 are transient.
+  static bool _isRejection(int status) =>
+      status >= 400 &&
+      status < 500 &&
+      status != 401 &&
+      status != 408 &&
+      status != 429;
 
   Future<void> _recordFailure(SyncQueueData job, String error) async {
     final attempts = job.attemptCount + 1;

@@ -19,22 +19,39 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
 class AuthState {
-  const AuthState({required this.status, this.staffName, this.institutionName});
+  const AuthState({
+    required this.status,
+    this.staffName,
+    this.institutionName,
+    this.notice,
+  });
 
   final AuthStatus status;
   final String? staffName;
   final String? institutionName;
 
+  /// Why the teacher was signed out automatically, in the backend's words
+  /// (e.g. "Session expired. Login again"). Shown on the login screen.
+  final String? notice;
+
   const AuthState.unknown()
       : status = AuthStatus.unknown,
         staffName = null,
-        institutionName = null;
+        institutionName = null,
+        notice = null;
 
-  AuthState copyWith({AuthStatus? status, String? staffName, String? institutionName}) => AuthState(
-    status: status ?? this.status,
-    staffName: staffName ?? this.staffName,
-    institutionName: institutionName ?? this.institutionName
-  );
+  AuthState copyWith({
+    AuthStatus? status,
+    String? staffName,
+    String? institutionName,
+    String? notice,
+  }) =>
+      AuthState(
+        status: status ?? this.status,
+        staffName: staffName ?? this.staffName,
+        institutionName: institutionName ?? this.institutionName,
+        notice: notice ?? this.notice,
+      );
 }
 
 class AuthController extends AsyncNotifier<AuthState> {
@@ -48,13 +65,15 @@ class AuthController extends AsyncNotifier<AuthState> {
     return _restoreSession();
   }
 
-  void _handleSessionExpired() {
-    _sessionExpiredLogout();
+  void _handleSessionExpired(String message) {
+    _sessionExpiredLogout(message);
   }
 
-  Future<void> _sessionExpiredLogout() async {
+  Future<void> _sessionExpiredLogout(String message) async {
     await _repo.logout(); // clears tokens
-    state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
+    state = AsyncData(
+      AuthState(status: AuthStatus.unauthenticated, notice: message),
+    );
   }
 
   Future<AuthState> _restoreSession() async {

@@ -131,6 +131,36 @@ void main() {
     );
   });
 
+  test('shows every validation message from a 400', () async {
+    final adapter = _FakeAdapter(status: 400, body: {
+      'status': 400,
+      'error': 'Bad Request',
+      'message': {'staffId': 'Staff ID is required'},
+      'errors': {'staffId': 'Staff ID is required'},
+    });
+
+    await expectLater(
+      repositoryWith(adapter).login(staffId: ' ', password: 'x'),
+      throwsA(isA<ServerException>()
+          .having((e) => e.message, 'message', 'Staff ID is required')
+          .having((e) => e.statusCode, 'statusCode', 400)),
+    );
+  });
+
+  test('shows the server message for any other refusal', () async {
+    final adapter = _FakeAdapter(status: 500, body: {
+      'status': 500,
+      'error': 'Internal Server Error',
+      'message': 'Internal Server Error! Contact developer',
+    });
+
+    await expectLater(
+      repositoryWith(adapter).login(staffId: 'STF001', password: 'secret'),
+      throwsA(isA<ServerException>().having((e) => e.message, 'message',
+          'Internal Server Error! Contact developer')),
+    );
+  });
+
   test('rejects a 2xx response without a token', () async {
     final adapter = _FakeAdapter(body: {'staffName': 'AMA MENSAH'});
 

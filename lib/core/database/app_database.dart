@@ -170,6 +170,8 @@ class AppDatabase extends _$AppDatabase {
 
   // ── Sync queue ──
 
+  /// Jobs waiting to upload (PENDING or FAILED). REJECTED jobs are not
+  /// included: they wait for the teacher (see [getRejectedJobs]).
   Future<List<SyncQueueData>> getPendingJobs() {
     return (select(syncQueue)
           ..where((j) => j.status.equals('PENDING') | j.status.equals('FAILED'))
@@ -238,6 +240,45 @@ class AppDatabase extends _$AppDatabase {
         status: Value(parked ? 'FAILED' : 'PENDING'),
         attemptCount: Value(attemptCount),
         lastError: Value(error),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Jobs the backend refused, oldest first, each with the backend's message
+  /// in `lastError`.
+  Future<List<SyncQueueData>> getRejectedJobs() {
+    return (select(syncQueue)
+          ..where((j) => j.status.equals('REJECTED'))
+          ..orderBy([(j) => OrderingTerm.asc(j.createdAt)]))
+        .get();
+  }
+
+  /// Park a job the backend refused, with its [error] message, unless the job
+  /// was re-saved while the upload was in flight (then the new marks go next).
+  Future<void> rejectJob({
+    required int id,
+    required int attemptCount,
+    required String error,
+  }) {
+    return (update(syncQueue)
+          ..where((j) => j.id.equals(id) & j.status.equals('SYNCING')))
+        .write(
+      SyncQueueCompanion(
+        status: const Value('REJECTED'),
+        attemptCount: Value(attemptCount),
+        lastError: Value(error),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Queue every refused job again (Settings → Sync now).
+  Future<void> retryRejectedJobs() {
+    return (update(syncQueue)..where((j) => j.status.equals('REJECTED'))).write(
+      SyncQueueCompanion(
+        status: const Value('PENDING'),
+        attemptCount: const Value(0),
         updatedAt: Value(DateTime.now()),
       ),
     );
