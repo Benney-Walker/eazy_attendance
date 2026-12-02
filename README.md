@@ -10,6 +10,7 @@ Attendance can be marked with or without a connection: every save is written to 
 - Pick a class and date, load the roster, mark present/absent (with "All present" / "All absent" and search), save
 - Offline-first: classes and rosters are cached in SQLite; saves are queued and synced on reconnect, on app resume, after each save, or from **Settings → Sync now**
 - Quiet sync status chip in the app bar, plus a silent notification while syncing
+- Errors show the backend's own message (for example "Attendance cannot be marked today"); the cache is used only when the server can't be reached. Uploads the backend refuses are kept on the phone, listed with the server's reason in **Settings**, and sent again from **Sync now** or by re-saving the class
 
 ## Tech stack
 
