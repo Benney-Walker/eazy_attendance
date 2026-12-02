@@ -6,8 +6,8 @@ import '../theme/app_text_styles.dart';
 import 'sync_controller.dart';
 
 /// A deliberately quiet sync-status chip. It shows only when there's something
-/// worth saying — syncing, pending items, offline, or a brief "Synced"
-/// confirmation — and stays out of the way otherwise (renders nothing when idle
+/// worth saying — syncing, records the server refused, pending items, offline,
+/// or a brief "Synced" confirmation — and stays out of the way otherwise (renders nothing when idle
 /// with an empty queue). Reuses the app's pill styling so it never feels
 /// foreign.
 class SyncStatusChip extends ConsumerWidget {
@@ -68,6 +68,15 @@ class SyncStatusChip extends ConsumerWidget {
         background: Color(0xFFECFDF5), // subtle green tint
         foreground: Color(0xFF059669),
         icon: Icons.cloud_done_outlined,
+      );
+    }
+    if (sync.rejected.isNotEmpty) {
+      // Needs the teacher: Settings shows the server's reason for each.
+      return _ChipData(
+        label: '${sync.rejected.length} not synced',
+        background: AppColors.errorBg,
+        foreground: AppColors.errorText,
+        icon: Icons.error_outline,
       );
     }
     if (sync.phase == SyncPhase.offline && sync.pending > 0) {

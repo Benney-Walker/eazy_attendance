@@ -31,7 +31,11 @@ enum AttendanceStatus {
 enum SyncJobStatus {
   pending('PENDING'),
   syncing('SYNCING'),
-  failed('FAILED');
+  failed('FAILED'),
+
+  /// The backend refused the upload (a 4xx answer other than an expired
+  /// session). Kept with the backend's message, and not retried automatically.
+  rejected('REJECTED');
 
   const SyncJobStatus(this.wire);
 

@@ -28,6 +28,7 @@ void main() {
       expect(SyncJobStatus.fromWire('PENDING'), SyncJobStatus.pending);
       expect(SyncJobStatus.fromWire('SYNCING'), SyncJobStatus.syncing);
       expect(SyncJobStatus.fromWire('FAILED'), SyncJobStatus.failed);
+      expect(SyncJobStatus.fromWire('REJECTED'), SyncJobStatus.rejected);
       expect(SyncJobStatus.fromWire('UNKNOWN'), SyncJobStatus.pending);
       expect(SyncJobStatus.fromWire(null), SyncJobStatus.pending);
     });
