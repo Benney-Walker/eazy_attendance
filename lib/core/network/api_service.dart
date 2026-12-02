@@ -4,9 +4,18 @@ import 'package:dio/dio.dart';
 
 import '../config/api_config.dart';
 import '../storage/secure_storage_service.dart';
+import 'api_error_parser.dart';
+import 'token_refresh_outcome.dart';
 
 class ApiService {
-  ApiService(this._storage) : _dio = Dio(_baseOptions) {
+  /// [httpClientAdapter] replaces the transport of both clients (tests).
+  ApiService(this._storage, {HttpClientAdapter? httpClientAdapter})
+      : _dio = Dio(_baseOptions),
+        _refreshDio = Dio(_baseOptions) {
+    if (httpClientAdapter != null) {
+      _dio.httpClientAdapter = httpClientAdapter;
+      _refreshDio.httpClientAdapter = httpClientAdapter;
+    }
     _dio.interceptors.add(
       QueuedInterceptorsWrapper(
         onRequest: _attachAuthHeaders,
@@ -18,12 +27,17 @@ class ApiService {
   final SecureStorageService _storage;
   final Dio _dio;
 
-  void Function()? onSessionExpired;
+  /// Called once when the session can't be renewed because the backend
+  /// refused the refresh token, with the backend's message for the login
+  /// screen (e.g. "Session expired. Login again").
+  void Function(String message)? onSessionExpired;
   bool _sessionExpiredFired = false;
 
-  Future<bool>? _refreshInFlight;
+  Future<TokenRefreshOutcome>? _refreshInFlight;
 
-  late final Dio _refreshDio = Dio(_baseOptions);
+  /// Bare client (no interceptors) for the refresh call and the replay after
+  /// it, so they don't queue behind the 401 being handled.
+  final Dio _refreshDio;
 
   Dio get client => _dio;
 
@@ -75,12 +89,28 @@ class ApiService {
     }
 
     // Attempt a token refresh (shared across concurrent 401s).
-    final refreshed = await _refreshAccessToken();
-    if (!refreshed) {
-      // Refresh failed → session is genuinely over.
-      _fireSessionExpired();
-      handler.next(response); // let the original 401 propagate to the caller
-      return;
+    switch (await _refreshAccessToken()) {
+      case TokenRefreshOutcome.refreshed:
+        break;
+      case TokenRefreshOutcome.rejected:
+        // The session is genuinely over. Sign out with the backend's own
+        // words from this 401, and let it propagate to the caller.
+        _fireSessionExpired(
+          ApiErrorParser.messageFrom(response.data, statusCode: 401) ??
+              ApiErrorParser.sessionExpiredFallback,
+        );
+        handler.next(response);
+        return;
+      case TokenRefreshOutcome.unavailable:
+        // The session may still be valid, so don't sign out. Report it as a
+        // connection failure: screens fall back to the cache and queued
+        // uploads retry later.
+        handler.reject(DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+          error: 'Could not reach the server to renew the session.',
+        ));
+        return;
     }
 
     try {
@@ -115,18 +145,19 @@ class ApiService {
     }
   }
 
-  /// Refresh the access token using the stored refresh token. Returns true on
-  /// success (new access token saved). Single-flight: concurrent callers share
-  /// one in-flight refresh.
-  Future<bool> _refreshAccessToken() {
+  /// Refresh the access token using the stored refresh token. Single-flight:
+  /// concurrent callers share one in-flight refresh.
+  Future<TokenRefreshOutcome> _refreshAccessToken() {
     return _refreshInFlight ??= _doRefresh().whenComplete(() {
       _refreshInFlight = null;
     });
   }
 
-  Future<bool> _doRefresh() async {
+  Future<TokenRefreshOutcome> _doRefresh() async {
     final refreshToken = await _storage.readRefreshToken();
-    if (refreshToken == null || refreshToken.isEmpty) return false;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      return TokenRefreshOutcome.rejected;
+    }
 
     try {
       final resp = await _refreshDio.post<dynamic>(
@@ -139,24 +170,27 @@ class ApiService {
         final data = resp.data;
         final newToken =
             (data is Map ? data['authToken'] : null)?.toString() ?? '';
-        if (newToken.isEmpty) return false;
+        if (newToken.isEmpty) return TokenRefreshOutcome.rejected;
         await _storage.updateAccessToken(newToken);
-        return true;
+        return TokenRefreshOutcome.refreshed;
       }
-      // 401 (invalid/expired refresh token) or anything else → failed.
-      return false;
+      // 4xx: the backend refused the refresh token (401 "Invalid refresh
+      // token", or 404 when the staff account is gone). A 5xx or the proxy's
+      // error page says nothing about the token.
+      return status >= 400 && status < 500
+          ? TokenRefreshOutcome.rejected
+          : TokenRefreshOutcome.unavailable;
     } on DioException {
-      // Network failure during refresh: treat as not-refreshed. We do NOT wipe
-      // the session here — a transient network drop shouldn't force logout; the
-      // caller simply gets the original 401 and can retry when back online.
-      return false;
+      // Network failure during refresh: a transient drop must not sign the
+      // teacher out.
+      return TokenRefreshOutcome.unavailable;
     }
   }
 
-  void _fireSessionExpired() {
+  void _fireSessionExpired(String message) {
     if (_sessionExpiredFired) return;
     _sessionExpiredFired = true;
-    onSessionExpired?.call();
+    onSessionExpired?.call(message);
   }
 }
 
