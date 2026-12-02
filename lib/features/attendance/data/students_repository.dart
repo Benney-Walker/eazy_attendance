@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import '../../../core/config/api_config.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/attendance_status.dart';
+import '../../../core/network/api_error_parser.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_service.dart';
 import '../../dashboard/data/level_models.dart';
@@ -44,21 +45,15 @@ class StudentsRepository {
       response = await _api.client.get(
         '${ApiConfig.loadStudentsForAttendance}/$levelId/$date',
       );
-    } on DioException {
-      throw const NetworkException();
+    } on DioException catch (e) {
+      throw ApiErrorParser.fromDioException(e, fallback: _loadFailed);
     }
 
     final status = response.statusCode ?? 0;
-    if (status == 401) throw const UnauthorizedException();
     if (status < 200 || status >= 300) {
-      final data = response.data;
-      final serverMessage = data is Map ? data['message']?.toString() : null;
-      throw ServerException(
-        serverMessage == null || serverMessage.isEmpty
-            ? 'Failed to load students.'
-            : serverMessage,
-        status,
-      );
+      // e.g. 409 "Attendance cannot be marked today" or "Class has no
+      // students yet".
+      throw ApiErrorParser.fromResponse(response, fallback: _loadFailed);
     }
 
     final data = response.data;
@@ -100,4 +95,6 @@ class StudentsRepository {
         .where((s) => s.id.isNotEmpty)
         .toList();
   }
+
+  static const String _loadFailed = 'Failed to load students.';
 }

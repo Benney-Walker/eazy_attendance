@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/config/api_config.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/network/api_error_parser.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_service.dart';
 import 'level_models.dart';
@@ -27,14 +28,14 @@ class LevelsRepository {
     final Response<dynamic> response;
     try {
       response = await _api.client.get(ApiConfig.loadLevels);
-    } on DioException {
-      throw const NetworkException();
+    } on DioException catch (e) {
+      throw ApiErrorParser.fromDioException(e, fallback: _loadFailed);
     }
 
     final status = response.statusCode ?? 0;
-    if (status == 401) throw const UnauthorizedException();
     if (status < 200 || status >= 300) {
-      throw ServerException('Failed to load classes.', status);
+      // e.g. 409 "Institution has no class yet".
+      throw ApiErrorParser.fromResponse(response, fallback: _loadFailed);
     }
 
     final data = response.data;
@@ -57,4 +58,6 @@ class LevelsRepository {
 
     return models;
   }
+
+  static const String _loadFailed = 'Failed to load classes.';
 }
